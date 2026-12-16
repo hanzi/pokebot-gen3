@@ -7,7 +7,7 @@ from modules.debug import debug
 from modules.game import decode_string
 from modules.items import Item, get_item_storage, get_item_bag
 from modules.memory import get_game_state, get_game_state_symbol, read_symbol, GameState, unpack_uint32, unpack_uint16
-from modules.menuing import get_scroll_direction, is_fade_active, scroll_to_item_slot
+from modules.menuing import get_scroll_direction, is_fade_active, open_item_pocket, scroll_to_item_slot
 from modules.modes import BotModeError
 from modules.modes.util import (
     wait_until_task_is_active,
@@ -627,13 +627,16 @@ def _do_deposit_items_actions(actions: list[PCAction]) -> Generator:
             raise BotModeError(
                 f"Cannot deposit {action.quantity}× {action.item.name} because there are not enough in the bag ({get_item_bag().quantity_of(action.item)})."
             )
-        if not get_item_storage().has_space_for(action.item):
+        if not get_item_storage().has_space_for(action.item, action.quantity):
             raise BotModeError(
                 f"Cannot deposit {action.quantity}× {action.item.name} because is no space for it in the PC."
             )
 
         quantity_left = action.quantity
         while quantity_left > 0:
+            # The bag opens on whichever pocket was last used, so switch to the item's pocket
+            # first. Otherwise we would scroll to the right slot index in the wrong pocket.
+            yield from open_item_pocket(action.item.pocket)
             # Deposit the stack with the smallest quantity first. That will not be the fastest
             # way to do it, but it will optimise inventory slot usage.
             smallest_stack_slot_index = get_item_bag().lowest_quantity_slot_index_for(action.item)

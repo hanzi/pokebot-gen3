@@ -394,17 +394,28 @@ class ItemBag:
                 pocket = []
                 pocket_size = 0
 
-        if len(pocket) < pocket_size:
-            return True
+        stacks = [slot.quantity for slot in pocket if slot.item is item]
+        free_slots = pocket_size - len(pocket)
 
-        # In FireRed/LeafGreen, you can always put 999 items in a stack. In RSE, this only works for berries.
-        if context.rom.is_frlg or item.pocket == ItemPocket.Berries:
-            stack_size = 999
-        else:
-            stack_size = 99
+        # FireRed/LeafGreen only ever look at the first stack of an item (up to 999.) If the item
+        # does not fit there, it is refused even if there are free slots.
+        if context.rom.is_frlg:
+            if len(stacks) > 0:
+                return stacks[0] + quantity <= 999
+            return free_slots > 0 and quantity <= 999
 
-        space = sum([stack_size - slot.quantity for slot in pocket if slot.item is item])
-        space += (pocket_size - len(pocket)) * stack_size
+        # In RSE, a stack holds 99 items (999 for berries.) Existing stacks are filled up first, and
+        # the rest spills over into free slots. TMs/HMs and berries cannot spill over from an existing
+        # stack, and in Emerald they cannot be split across several new slots either.
+        stack_size = 999 if item.pocket == ItemPocket.Berries else 99
+        if item.pocket in (ItemPocket.TmsAndHms, ItemPocket.Berries):
+            if len(stacks) > 0:
+                return stacks[0] + quantity <= stack_size
+            if context.rom.is_emerald:
+                return free_slots > 0 and quantity <= stack_size
+
+        space = sum(stack_size - stack_quantity for stack_quantity in stacks)
+        space += free_slots * stack_size
         return quantity <= space
 
     def pocket_for(self, item: Item | ItemPocket) -> list[ItemSlot]:
@@ -498,8 +509,21 @@ class ItemStorage:
         return result
 
     def has_space_for(self, item: Item, quantity: int = 1) -> bool:
-        space = sum([999 - slot.quantity for slot in self.items if slot.item is item])
-        space += (self.number_of_slots - len(self.items)) * 999
+        # A PC slot holds up to 999 items.
+        stacks = [slot.quantity for slot in self.items if slot.item is item]
+        free_slots = self.number_of_slots - len(self.items)
+
+        # FireRed/LeafGreen only ever look at the first stack of an item. If the item does not fit
+        # there, it is refused even if there are free slots.
+        if context.rom.is_frlg:
+            if len(stacks) > 0:
+                return stacks[0] + quantity <= 999
+            return free_slots > 0 and quantity <= 999
+
+        # RSE fill up existing stacks first and put the rest into a new slot. (A single deposit only
+        # uses one new slot, but as it never exceeds one bag stack, that slot always suffices.)
+        space = sum(999 - stack_quantity for stack_quantity in stacks)
+        space += free_slots * 999
         return quantity <= space
 
     def first_slot_index_for(self, item: Item) -> int | None:
